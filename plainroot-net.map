@@ -1,0 +1,6 @@
+PLAINROOT_NET_0.1 {
+  global:
+    plainroot_net_*;
+  local:
+    *;
+};
