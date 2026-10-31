@@ -94,6 +94,11 @@ class HttpServer {
       (void)send_all(fd, headers);
       return;
     }
+    if (path == "/disconnect") {
+      (void)send_all(fd, "HTTP/1.1 200 OK\r\nContent-Length: 32\r\n"
+                         "Connection: close\r\n\r\npartial");
+      return;
+    }
 
     std::string body;
     unsigned status = 200;
@@ -170,6 +175,68 @@ class HttpServer {
   std::thread worker_;
 };
 
+class TlsAlertServer {
+ public:
+  TlsAlertServer() {
+    listen_fd_ = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    CHECK(listen_fd_ >= 0);
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    CHECK(bind(listen_fd_, reinterpret_cast<sockaddr*>(&address),
+               sizeof(address)) == 0);
+    CHECK(listen(listen_fd_, 4) == 0);
+
+    socklen_t address_size = sizeof(address);
+    CHECK(getsockname(listen_fd_, reinterpret_cast<sockaddr*>(&address),
+                      &address_size) == 0);
+    port_ = ntohs(address.sin_port);
+    worker_ = std::thread([this] { run(); });
+  }
+
+  TlsAlertServer(const TlsAlertServer&) = delete;
+  TlsAlertServer& operator=(const TlsAlertServer&) = delete;
+
+  ~TlsAlertServer() {
+    stopping_ = true;
+    (void)shutdown(listen_fd_, SHUT_RDWR);
+    if (worker_.joinable()) worker_.join();
+    close(listen_fd_);
+  }
+
+  std::string url() const {
+    return "https://127.0.0.1:" + std::to_string(port_) + "/tls";
+  }
+
+ private:
+  void run() {
+    while (!stopping_) {
+      pollfd descriptor{listen_fd_, POLLIN, 0};
+      const int ready = poll(&descriptor, 1, 100);
+      if (ready < 0 && errno == EINTR) continue;
+      if (ready <= 0) continue;
+
+      const int client = accept4(listen_fd_, nullptr, nullptr, SOCK_CLOEXEC);
+      if (client < 0) {
+        if (errno == EINTR || stopping_) continue;
+        continue;
+      }
+      char client_hello[512];
+      (void)recv(client, client_hello, sizeof(client_hello), 0);
+      constexpr char alert[] = {0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28};
+      (void)send_all(client, std::string_view(alert, sizeof(alert)));
+      close(client);
+    }
+  }
+
+  int listen_fd_ = -1;
+  uint16_t port_ = 0;
+  std::atomic<bool> stopping_{false};
+  std::thread worker_;
+};
+
 struct RequestResult {
   bool complete = false;
   bool pause_next_data = false;
@@ -228,7 +295,8 @@ plainroot_net_client* create_client() {
 }
 
 uint64_t submit(plainroot_net_client* client, const std::string& url,
-                uint64_t response_limit = 0, uint32_t total_timeout_ms = 0) {
+                uint64_t response_limit = 0, uint32_t total_timeout_ms = 0,
+                uint32_t idle_timeout_ms = 0) {
   plainroot_net_request_options_v1 options{};
   options.struct_size = sizeof(options);
   options.method = "GET";
@@ -236,6 +304,7 @@ uint64_t submit(plainroot_net_client* client, const std::string& url,
   options.proxy_policy = PLAINROOT_NET_PROXY_DISABLED;
   options.maximum_response_bytes = response_limit;
   options.total_timeout_ms = total_timeout_ms;
+  options.idle_timeout_ms = idle_timeout_ms;
   uint64_t id = 0;
   CHECK(plainroot_net_client_submit_v1(client, &options, &id) ==
         PLAINROOT_NET_OK);
@@ -274,9 +343,10 @@ bool paused(const RequestResult& result) { return result.paused; }
 
 RequestResult perform(plainroot_net_client* client, const std::string& url,
                       uint64_t response_limit = 0,
-                      uint32_t total_timeout_ms = 0) {
+                      uint32_t total_timeout_ms = 0,
+                      uint32_t idle_timeout_ms = 0) {
   RequestResult result;
-  (void)submit(client, url, response_limit, total_timeout_ms);
+  (void)submit(client, url, response_limit, total_timeout_ms, idle_timeout_ms);
   wait_for(client, result, complete);
   return result;
 }
@@ -319,6 +389,32 @@ void test_limits_and_timeout(HttpServer& server) {
   const RequestResult timeout = perform(client, server.url("/delayed"), 0, 80);
   CHECK(timeout.outcome == PLAINROOT_NET_OUTCOME_TOTAL_TIMEOUT);
   std::this_thread::sleep_for(350ms);
+
+  const RequestResult idle =
+      perform(client, server.url("/delayed"), 0, 2000, 80);
+  CHECK(idle.outcome == PLAINROOT_NET_OUTCOME_IDLE_TIMEOUT);
+  std::this_thread::sleep_for(350ms);
+  CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
+}
+
+void test_tls_handshake_failure() {
+  TlsAlertServer server;
+  plainroot_net_client* client = create_client();
+  const RequestResult failed = perform(client, server.url(), 0, 2000);
+  CHECK(failed.complete);
+  CHECK(failed.outcome == PLAINROOT_NET_OUTCOME_TLS_ERROR);
+  CHECK(failed.status == 0);
+  CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
+}
+
+void test_connection_loss(HttpServer& server) {
+  plainroot_net_client* client = create_client();
+  const RequestResult lost = perform(client, server.url("/disconnect"));
+  CHECK(lost.complete);
+  CHECK(lost.outcome == PLAINROOT_NET_OUTCOME_NETWORK_ERROR);
+  CHECK(lost.status == 200);
+  // Buffered response bytes are exposed only for successful transfers.
+  CHECK(lost.body.empty());
   CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
 }
 
@@ -383,8 +479,10 @@ int main() {
   test_buffered_and_http_status(server);
   test_redirects(server);
   test_limits_and_timeout(server);
+  test_connection_loss(server);
   test_cancel(server);
   test_stream_pause_and_resume(server);
+  test_tls_handshake_failure();
   std::puts("plainroot-net HTTP contract: passed");
   return 0;
 }

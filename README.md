@@ -43,9 +43,12 @@ meson test -C build --print-errorlogs
 meson install -C build
 ```
 
-The contract suite serves HTTP only from loopback and covers buffered responses,
-HTTP error statuses, same-origin and rejected cross-origin redirects, response
-limits, total deadlines, cancellation, and streamed pause/resume.
+The contract suite uses local loopback servers only. It covers buffered
+responses, HTTP error statuses, a TLS handshake failure, same-origin and
+rejected cross-origin redirects, response limits, total and idle deadlines,
+connection loss during a buffered response, cancellation, and streamed
+pause/resume. A deterministic connect-timeout classification case remains
+open; tests do not depend on an external blackhole address.
 
 Applications link with `pkg-config --cflags --libs plainroot-net`. libcurl is
 recorded as a private pkg-config requirement because it is not part of the
