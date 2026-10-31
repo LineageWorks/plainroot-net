@@ -287,9 +287,13 @@ plainroot_net_stream_action_v1 on_event(const plainroot_net_event_v1* event,
   return PLAINROOT_NET_STREAM_CONTINUE;
 }
 
-plainroot_net_client* create_client() {
+plainroot_net_client* create_client(
+    uint32_t maximum_queued_stream_chunks = 0,
+    uint64_t maximum_queued_stream_bytes = 0) {
   plainroot_net_client_options_v1 options{};
   options.struct_size = sizeof(options);
+  options.maximum_queued_stream_chunks = maximum_queued_stream_chunks;
+  options.maximum_queued_stream_bytes = maximum_queued_stream_bytes;
   plainroot_net_client* client = nullptr;
   CHECK(plainroot_net_client_create_v1(&options, &client) == PLAINROOT_NET_OK);
   CHECK(client != nullptr);
@@ -459,6 +463,38 @@ void test_stream_pause_and_resume(HttpServer& server) {
   CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
 }
 
+void test_stream_queue_pressure_resume(HttpServer& server) {
+  plainroot_net_client* client = create_client(
+      1, PLAINROOT_NET_MIN_QUEUED_STREAM_BYTES);
+  plainroot_net_request_options_v1 options{};
+  options.struct_size = sizeof(options);
+  options.method = "GET";
+  const std::string url = server.url("/stream");
+  options.url = url.c_str();
+  options.response_mode = PLAINROOT_NET_RESPONSE_STREAMED;
+  options.proxy_policy = PLAINROOT_NET_PROXY_DISABLED;
+  options.total_timeout_ms = 5000;
+  uint64_t id = 0;
+  CHECK(plainroot_net_client_submit_v1(client, &options, &id) ==
+        PLAINROOT_NET_OK);
+
+  const int notification_fd = plainroot_net_client_notification_fd_v1(client);
+  CHECK(notification_fd >= 0);
+  pollfd notification{notification_fd, POLLIN, 0};
+  CHECK(poll(&notification, 1, 1000) == 1);
+  // Leave delivery idle so the worker fills the one-chunk queue and must pause
+  // libcurl before dispatch frees capacity.
+  std::this_thread::sleep_for(50ms);
+
+  RequestResult result;
+  wait_for(client, result, complete);
+  CHECK(result.outcome == PLAINROOT_NET_OUTCOME_OK);
+  CHECK(result.status == 200);
+  CHECK(result.body.size() == 128 * 1024);
+  CHECK(result.data_events > 1);
+  CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
+}
+
 void test_invalid_url(HttpServer& server) {
   plainroot_net_client* client = create_client();
   plainroot_net_request_options_v1 options{};
@@ -498,6 +534,7 @@ int main() {
   test_connection_loss(server);
   test_cancel(server);
   test_stream_pause_and_resume(server);
+  test_stream_queue_pressure_resume(server);
   test_tls_handshake_failure();
   std::puts("plainroot-net HTTP contract: passed");
   return 0;

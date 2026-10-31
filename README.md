@@ -47,8 +47,10 @@ The contract suite uses local loopback servers only. It covers buffered
 responses, HTTP error statuses, a TLS handshake failure, same-origin and
 rejected cross-origin redirects, response limits, total and idle deadlines,
 connection loss during a buffered response, cancellation, and streamed
-pause/resume. The total and idle deadline tests use a loopback server that
-accepts each request, waits before sending response headers, and then responds.
+pause/resume, and stream-queue saturation followed by successful backpressure
+resume at the minimum supported queue limits. The total and idle deadline tests
+use a loopback server that accepts each request, waits before sending response
+headers, and then responds.
 This exercises a stalled HTTP response after the TCP connection is established.
 Connect-timeout classification is covered by direct boundary tests of the
 shared timeout classifier; the suite does not attempt to induce a TCP
