@@ -407,21 +407,25 @@ bool resolve_same_origin_redirect(const Request &request,
   CURLU *url = curl_url();
   if (!url)
     return false;
+  std::string candidate;
   bool valid =
       curl_url_set(url, CURLUPART_URL, request.url.c_str(), 0) == CURLUE_OK;
   if (valid)
     valid = curl_url_set(url, CURLUPART_URL, ref.c_str(), 0) == CURLUE_OK;
   char *absolute = nullptr;
   if (valid && curl_url_get(url, CURLUPART_URL, &absolute, 0) == CURLUE_OK)
-    resolved.assign(absolute);
+    candidate.assign(absolute);
   else
     valid = false;
   curl_free(absolute);
   std::string scheme, host, port;
   if (valid)
-    valid = url_parts(resolved, url, scheme, host, port, true, true);
+    valid = url_parts(candidate, url, scheme, host, port, true, true);
   curl_url_cleanup(url);
-  return valid && same_origin(request.url, resolved);
+  if (!valid || !same_origin(request.url, candidate))
+    return false;
+  resolved = std::move(candidate);
+  return true;
 }
 
 bool push_event(ClientState *client, Event &&event) {

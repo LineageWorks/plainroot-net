@@ -45,3 +45,11 @@ pkg.generate(
   subdirs: '.',
   requires_private: [curl_dep],
 )
+
+net_test = executable(
+  'test-plainroot-net',
+  'tests/test_net.cpp',
+  include_directories: public_inc,
+  link_with: net_library,
+)
+test('HTTP transport contract', net_test, timeout: 30)

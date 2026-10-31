@@ -39,8 +39,13 @@ with pkg-config metadata. The standalone build is:
 ```sh
 meson setup build
 meson compile -C build
+meson test -C build --print-errorlogs
 meson install -C build
 ```
+
+The contract suite serves HTTP only from loopback and covers buffered responses,
+HTTP error statuses, same-origin and rejected cross-origin redirects, response
+limits, total deadlines, cancellation, and streamed pause/resume.
 
 Applications link with `pkg-config --cflags --libs plainroot-net`. libcurl is
 recorded as a private pkg-config requirement because it is not part of the
