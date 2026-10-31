@@ -2,6 +2,8 @@
 
 #include <curl/curl.h>
 
+#include "timeout_classification.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -603,13 +605,11 @@ plainroot_net_outcome_v1 map_curl_error(CURLcode code, Request &request,
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                              Clock::now() - request.started_at)
                              .count();
-    if (elapsed >= request.total_timeout_ms)
-      return PLAINROOT_NET_OUTCOME_TOTAL_TIMEOUT;
     curl_off_t connect_time = 0;
     (void)curl_easy_getinfo(easy, CURLINFO_CONNECT_TIME_T, &connect_time);
-    return connect_time == 0 && elapsed >= request.connect_timeout_ms
-               ? PLAINROOT_NET_OUTCOME_CONNECT_TIMEOUT
-               : PLAINROOT_NET_OUTCOME_TOTAL_TIMEOUT;
+    return plainroot::net::detail::classify_curl_timeout(
+        elapsed, request.connect_timeout_ms, request.total_timeout_ms,
+        connect_time);
   }
   switch (code) {
   case CURLE_PEER_FAILED_VERIFICATION:

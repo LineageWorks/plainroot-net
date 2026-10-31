@@ -1,5 +1,7 @@
 #include <plainroot/net/net.h>
 
+#include "timeout_classification.hpp"
+
 #include <algorithm>
 #include <arpa/inet.h>
 #include <atomic>
@@ -471,9 +473,23 @@ void test_invalid_url(HttpServer& server) {
   (void)server;
 }
 
+void test_timeout_classification() {
+  using plainroot::net::detail::classify_curl_timeout;
+
+  CHECK(classify_curl_timeout(99, 100, 2000, 0) ==
+        PLAINROOT_NET_OUTCOME_TOTAL_TIMEOUT);
+  CHECK(classify_curl_timeout(100, 100, 2000, 0) ==
+        PLAINROOT_NET_OUTCOME_CONNECT_TIMEOUT);
+  CHECK(classify_curl_timeout(1999, 100, 2000, 1) ==
+        PLAINROOT_NET_OUTCOME_TOTAL_TIMEOUT);
+  CHECK(classify_curl_timeout(2000, 100, 2000, 0) ==
+        PLAINROOT_NET_OUTCOME_TOTAL_TIMEOUT);
+}
+
 }  // namespace
 
 int main() {
+  test_timeout_classification();
   HttpServer server;
   test_invalid_url(server);
   test_buffered_and_http_status(server);

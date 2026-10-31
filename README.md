@@ -47,8 +47,10 @@ The contract suite uses local loopback servers only. It covers buffered
 responses, HTTP error statuses, a TLS handshake failure, same-origin and
 rejected cross-origin redirects, response limits, total and idle deadlines,
 connection loss during a buffered response, cancellation, and streamed
-pause/resume. A deterministic connect-timeout classification case remains
-open; tests do not depend on an external blackhole address.
+pause/resume. Connect-timeout classification is covered by direct boundary
+tests of the shared timeout classifier, without depending on an external
+blackhole address. The local contract suite does not simulate an end-to-end
+stalled TCP connection.
 
 Applications link with `pkg-config --cflags --libs plainroot-net`. libcurl is
 recorded as a private pkg-config requirement because it is not part of the

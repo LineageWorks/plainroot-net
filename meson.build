@@ -49,7 +49,7 @@ pkg.generate(
 net_test = executable(
   'test-plainroot-net',
   'tests/test_net.cpp',
-  include_directories: public_inc,
+  include_directories: [public_inc, include_directories('src')],
   link_with: net_library,
 )
 test('HTTP transport contract', net_test, timeout: 30)
