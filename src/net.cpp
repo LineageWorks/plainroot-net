@@ -1498,9 +1498,14 @@ plainroot_net_client_dispatch_v1(plainroot_net_client *client,
       } else if (action == PLAINROOT_NET_STREAM_CANCEL) {
         {
           std::lock_guard lock(state.mutex);
-          request->cancellation_requested.store(true);
-          request->user_paused.store(false);
-          erase_data_events_locked(&state, request->id);
+          // Match cancel_v1's linearization rule: once the worker commits a
+          // terminal result, a later callback action cannot change that result
+          // or discard data queued before its COMPLETE event.
+          if (!state.stopping.load() && !request->terminal) {
+            request->cancellation_requested.store(true);
+            request->user_paused.store(false);
+            erase_data_events_locked(&state, request->id);
+          }
         }
         signal_fd(state.worker_wakeup_fd);
       }
