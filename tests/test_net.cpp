@@ -101,6 +101,13 @@ class HttpServer {
                          "Connection: close\r\n\r\npartial");
       return;
     }
+    if (path == "/large-headers") {
+      const std::string headers =
+          "HTTP/1.1 200 OK\r\nX-Large: " + std::string(512, 'x') +
+          "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+      (void)send_all(fd, headers);
+      return;
+    }
 
     std::string body;
     unsigned status = 200;
@@ -289,11 +296,13 @@ plainroot_net_stream_action_v1 on_event(const plainroot_net_event_v1* event,
 
 plainroot_net_client* create_client(
     uint32_t maximum_queued_stream_chunks = 0,
-    uint64_t maximum_queued_stream_bytes = 0) {
+    uint64_t maximum_queued_stream_bytes = 0,
+    uint32_t maximum_response_header_bytes = 0) {
   plainroot_net_client_options_v1 options{};
   options.struct_size = sizeof(options);
   options.maximum_queued_stream_chunks = maximum_queued_stream_chunks;
   options.maximum_queued_stream_bytes = maximum_queued_stream_bytes;
+  options.maximum_response_header_bytes = maximum_response_header_bytes;
   plainroot_net_client* client = nullptr;
   CHECK(plainroot_net_client_create_v1(&options, &client) == PLAINROOT_NET_OK);
   CHECK(client != nullptr);
@@ -391,7 +400,15 @@ void test_limits_and_timeout(HttpServer& server) {
   plainroot_net_client* client = create_client();
   const RequestResult large = perform(client, server.url("/too-large"), 4);
   CHECK(large.outcome == PLAINROOT_NET_OUTCOME_RESPONSE_TOO_LARGE);
+  CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
 
+  client = create_client(0, 0, 128);
+  const RequestResult large_headers =
+      perform(client, server.url("/large-headers"));
+  CHECK(large_headers.outcome == PLAINROOT_NET_OUTCOME_HEADERS_TOO_LARGE);
+  CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
+
+  client = create_client();
   const RequestResult timeout = perform(client, server.url("/delayed"), 0, 80);
   CHECK(timeout.outcome == PLAINROOT_NET_OUTCOME_TOTAL_TIMEOUT);
   std::this_thread::sleep_for(350ms);
