@@ -43,7 +43,8 @@ meson test -C build --print-errorlogs
 meson install -C build
 ```
 
-The contract suite uses local loopback servers only. It covers buffered
+The project also builds and runs a C-compiled ABI smoke test. The transport
+contract suite uses local loopback servers only. It covers buffered
 responses, HTTP error statuses, TLS handshake failure, same-origin and rejected
 cross-origin redirects, oversized response bodies and headers, total and idle
 deadlines, connection loss during a buffered response, cancellation, streamed

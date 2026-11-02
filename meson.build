@@ -53,3 +53,11 @@ net_test = executable(
   link_with: net_library,
 )
 test('HTTP transport contract', net_test, timeout: 30)
+
+c_api_test = executable(
+  'test-plainroot-net-c-api',
+  'tests/test_c_api.c',
+  include_directories: public_inc,
+  link_with: net_library,
+)
+test('C ABI smoke test', c_api_test, timeout: 10)
