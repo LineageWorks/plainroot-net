@@ -51,6 +51,7 @@ net_test = executable(
   'tests/test_net.cpp',
   include_directories: [public_inc, include_directories('src')],
   link_with: net_library,
+  build_by_default: get_option('build_tests'),
 )
 test(
   'HTTP transport contract',
@@ -64,6 +65,7 @@ c_api_test = executable(
   'tests/test_c_api.c',
   include_directories: public_inc,
   link_with: net_library,
+  build_by_default: get_option('build_tests'),
 )
 test(
   'C ABI smoke test',
