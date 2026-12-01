@@ -247,6 +247,7 @@ class TlsAlertServer {
 };
 
 struct RequestResult {
+  uint64_t request_id = 0;
   bool complete = false;
   bool pause_next_data = false;
   bool paused = false;
@@ -261,6 +262,8 @@ struct RequestResult {
 plainroot_net_stream_action_v1 on_event(const plainroot_net_event_v1* event,
                                         void* user_data) {
   auto* result = static_cast<RequestResult*>(user_data);
+  if (result->request_id != 0 && event->request_id != result->request_id)
+    return PLAINROOT_NET_STREAM_CONTINUE;
   try {
     if (event->kind == PLAINROOT_NET_EVENT_HEADERS) {
       ++result->header_events;
@@ -480,6 +483,50 @@ void test_stream_pause_and_resume(HttpServer& server) {
   CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
 }
 
+void test_pause_after_transfer_completion(HttpServer& server) {
+  plainroot_net_client_options_v1 limits{};
+  limits.struct_size = sizeof(limits);
+  limits.maximum_in_flight_body_bytes = 1;
+  plainroot_net_client* client = nullptr;
+  CHECK(plainroot_net_client_create_v1(&limits, &client) == PLAINROOT_NET_OK);
+
+  const uint8_t byte = 1;
+  const std::string url = server.url("/stream");
+  plainroot_net_request_options_v1 options{};
+  options.struct_size = sizeof(options);
+  options.method = "POST";
+  options.url = url.c_str();
+  options.body = &byte;
+  options.body_size = 1;
+  options.response_mode = PLAINROOT_NET_RESPONSE_STREAMED;
+  options.proxy_policy = PLAINROOT_NET_PROXY_DISABLED;
+  RequestResult result;
+  CHECK(plainroot_net_client_submit_v1(client, &options, &result.request_id) ==
+        PLAINROOT_NET_OK);
+
+  // A second upload fits only after the worker commits the first terminal
+  // outcome and frees its upload byte. No callbacks have run yet.
+  const std::string probe_url = server.url("/ok");
+  options.url = probe_url.c_str();
+  uint64_t probe_id = 0;
+  const auto deadline = std::chrono::steady_clock::now() + 4s;
+  auto admitted = plainroot_net_client_submit_v1(client, &options, &probe_id);
+  while (admitted == PLAINROOT_NET_QUEUE_FULL) {
+    CHECK(std::chrono::steady_clock::now() < deadline);
+    std::this_thread::sleep_for(1ms);
+    admitted = plainroot_net_client_submit_v1(client, &options, &probe_id);
+  }
+  CHECK(admitted == PLAINROOT_NET_OK);
+
+  result.pause_next_data = true;
+  dispatch(client, result);
+  CHECK(result.data_events == 1 && !result.complete);
+  CHECK(plainroot_net_client_resume_v1(client, result.request_id) == PLAINROOT_NET_OK);
+  wait_for(client, result, complete);
+  CHECK(result.outcome == PLAINROOT_NET_OUTCOME_OK && result.body.size() == 128 * 1024);
+  CHECK(plainroot_net_client_release_v1(client) == PLAINROOT_NET_OK);
+}
+
 void test_stream_queue_pressure_resume(HttpServer& server) {
   plainroot_net_client* client = create_client(
       1, PLAINROOT_NET_MIN_QUEUED_STREAM_BYTES);
@@ -551,6 +598,7 @@ int main() {
   test_connection_loss(server);
   test_cancel(server);
   test_stream_pause_and_resume(server);
+  test_pause_after_transfer_completion(server);
   test_stream_queue_pressure_resume(server);
   test_tls_handshake_failure();
   std::puts("plainroot-net HTTP contract: passed");

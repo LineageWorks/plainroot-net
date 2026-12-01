@@ -1034,7 +1034,7 @@ struct Worker {
     }
   }
 
-  void finish(const std::shared_ptr<Request> &request,
+  void finish(std::shared_ptr<Request> request,
               plainroot_net_outcome_v1 outcome) {
     cleanup(*request);
     active.erase(request->id);
@@ -1494,8 +1494,8 @@ plainroot_net_client_dispatch_v1(plainroot_net_client *client,
       if (action == PLAINROOT_NET_STREAM_PAUSE) {
         {
           std::lock_guard lock(state.mutex);
-          if (!state.stopping.load() &&
-              !request->cancellation_requested.load() && !request->terminal)
+          // A completed transfer can still have DATA and COMPLETE queued.
+          if (!state.stopping.load() && !request->cancellation_requested.load())
             request->user_paused.store(true);
         }
         signal_fd(state.worker_wakeup_fd);
