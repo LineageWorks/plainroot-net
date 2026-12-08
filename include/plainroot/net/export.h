@@ -1,3 +1,8 @@
+/**
+ * @file
+ * @brief Symbol visibility annotations for the Net shared library.
+ */
+
 #ifndef PLAINROOT_NET_EXPORT_H
 #define PLAINROOT_NET_EXPORT_H
 

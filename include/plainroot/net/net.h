@@ -1,3 +1,13 @@
+/**
+ * @file
+ * @brief Network requests, response metadata, transfer progress, and request cancellation.
+ *
+ * Create the client on its dispatch thread. Submission copies request inputs.
+ * Poll the borrowed notification descriptor and let dispatch consume it.
+ * Response data in callbacks is borrowed for the callback duration. HTTP
+ * status and transport outcome are reported separately.
+ */
+
 #ifndef PLAINROOT_NET_NET_H
 #define PLAINROOT_NET_NET_H
 
@@ -33,27 +43,27 @@ extern "C" {
 #define PLAINROOT_NET_MAX_REDIRECTS 20u
 
 typedef enum plainroot_net_result_v1 {
-  /* The call itself succeeded; asynchronous transport outcomes arrive in the
+  /** The call itself succeeded; asynchronous transport outcomes arrive in the
    * COMPLETE event. */
   PLAINROOT_NET_OK = 0,
-  /* A pointer, enum, string, structure size, URL, header, or limit is invalid.
+  /** A pointer, enum, string, structure size, URL, header, or limit is invalid.
    */
   PLAINROOT_NET_INVALID_ARGUMENT = 1,
   PLAINROOT_NET_OUT_OF_MEMORY = 2,
-  /* Dispatch, shutdown, or release is already active on this client. */
+  /** Dispatch, shutdown, or release is already active on this client. */
   PLAINROOT_NET_BUSY = 3,
-  /* Outstanding request or aggregate body-memory capacity is exhausted. */
+  /** Outstanding request or aggregate body-memory capacity is exhausted. */
   PLAINROOT_NET_QUEUE_FULL = 4,
   PLAINROOT_NET_SHUTTING_DOWN = 5,
   PLAINROOT_NET_WRONG_THREAD = 6,
   PLAINROOT_NET_NOT_FOUND = 7,
   PLAINROOT_NET_TOO_LATE = 8,
-  /* A worker, eventfd, or internal invariant failed. */
+  /** A worker, eventfd, or internal invariant failed. */
   PLAINROOT_NET_INTERNAL_ERROR = 9,
 } plainroot_net_result_v1;
 
 typedef enum plainroot_net_outcome_v1 {
-  /* Transport completed. HTTP 4xx/5xx statuses still use this outcome. */
+  /** Transport completed. HTTP 4xx/5xx statuses still use this outcome. */
   PLAINROOT_NET_OUTCOME_OK = 0,
   PLAINROOT_NET_OUTCOME_CANCELLED = 1,
   PLAINROOT_NET_OUTCOME_CONNECT_TIMEOUT = 2,
@@ -74,7 +84,7 @@ typedef enum plainroot_net_response_mode_v1 {
 } plainroot_net_response_mode_v1;
 
 typedef enum plainroot_net_redirect_policy_v1 {
-  /* Zero-initialized request options use bounded same-origin redirects. */
+  /** Zero-initialized request options use bounded same-origin redirects. */
   PLAINROOT_NET_REDIRECT_SAME_ORIGIN = 0,
   PLAINROOT_NET_REDIRECT_NONE = 1,
 } plainroot_net_redirect_policy_v1;
@@ -101,13 +111,13 @@ typedef struct plainroot_net_client plainroot_net_client;
 
 typedef struct plainroot_net_client_options_v1 {
   uint32_t struct_size;
-  /* Outstanding means accepted until its COMPLETE event is dispatched. */
+  /** Outstanding means accepted until its COMPLETE event is dispatched. */
   uint32_t maximum_outstanding_requests;
   uint32_t maximum_queued_stream_chunks;
   uint64_t maximum_queued_stream_bytes;
   uint64_t maximum_response_bytes;
   uint64_t maximum_request_bytes;
-  /* Aggregate request-body copies in progress or accepted and buffered
+  /** Aggregate request-body copies in progress or accepted and buffered
    * response-body bytes. Stream chunks have a separate queue bound. */
   uint64_t maximum_in_flight_body_bytes;
   uint32_t maximum_response_header_bytes;
@@ -135,10 +145,10 @@ typedef struct plainroot_net_request_options_v1 {
   plainroot_net_response_mode_v1 response_mode;
   plainroot_net_redirect_policy_v1 redirect_policy;
   plainroot_net_proxy_policy_v1 proxy_policy;
-  /* Used only with PLAINROOT_NET_PROXY_EXPLICIT. Credentials in proxy URLs
+  /** Used only with PLAINROOT_NET_PROXY_EXPLICIT. Credentials in proxy URLs
    * are rejected. A null URL selects libcurl's environment proxy policy. */
   const char *proxy_url;
-  /* Zero selects the client's finite default for each value. */
+  /** Zero selects the client's finite default for each value. */
   uint64_t maximum_response_bytes;
   uint32_t connect_timeout_ms;
   uint32_t total_timeout_ms;
@@ -150,14 +160,14 @@ typedef struct plainroot_net_event_v1 {
   uint32_t struct_size;
   plainroot_net_event_kind_v1 kind;
   uint64_t request_id;
-  /* HTTP status is independent of outcome. A completed HTTP 4xx/5xx response
+  /** HTTP status is independent of outcome. A completed HTTP 4xx/5xx response
    * has outcome OK and its status is available here. */
   uint32_t http_status;
-  /* Final response headers on HEADERS; null for DATA and COMPLETE. The array,
+  /** Final response headers on HEADERS; null for DATA and COMPLETE. The array,
    * names, and values are borrowed for this callback only. */
   const plainroot_net_header_v1 *headers;
   size_t header_count;
-  /* DATA is present only for streamed responses. Buffered response bytes are
+  /** DATA is present only for streamed responses. Buffered response bytes are
    * present on successful buffered COMPLETE. Pointers are borrowed for this
    * callback only. */
   const uint8_t *data;
@@ -165,7 +175,7 @@ typedef struct plainroot_net_event_v1 {
   plainroot_net_outcome_v1 outcome;
 } plainroot_net_event_v1;
 
-/* Called only by dispatch on the thread which created the client. For a DATA
+/** Called only by dispatch on the thread which created the client. For a DATA
  * event, PAUSE stops delivery for that request until resume; CANCEL requests
  * cancellation and discards its not-yet-delivered DATA events. The current
  * chunk is considered delivered in either case. A resume called during this
@@ -175,7 +185,7 @@ typedef struct plainroot_net_event_v1 {
 typedef plainroot_net_stream_action_v1 (*plainroot_net_event_fn_v1)(
     const plainroot_net_event_v1 *event, void *user_data);
 
-/* Every non-null v1 input structure must have struct_size >= sizeof(the v1
+/** Every non-null v1 input structure must have struct_size >= sizeof(the v1
  * structure); larger structures are accepted and unknown trailing bytes are
  * ignored. Header entries use the same rule. Null client options select finite
  * defaults. Every numeric client option set to zero selects its documented
@@ -207,12 +217,12 @@ PLAINROOT_NET_API plainroot_net_result_v1
 plainroot_net_client_create_v1(const plainroot_net_client_options_v1 *options,
                                plainroot_net_client **output);
 
-/* Borrowed pollable Linux fd. Do not read from or close it; dispatch consumes
+/** Borrowed pollable Linux fd. Do not read from or close it; dispatch consumes
  * notifications and preserves readiness while deliverable events remain. */
 PLAINROOT_NET_API int
 plainroot_net_client_notification_fd_v1(const plainroot_net_client *client);
 
-/* maximum_events==0 dispatches until no deliverable events remain, including
+/** maximum_events==0 dispatches until no deliverable events remain, including
  * events enqueued while callbacks run. Per-request event order is zero or one
  * HEADERS event, zero or more DATA events, then exactly one COMPLETE for each
  * accepted request, unless release discards pending events. HEADERS, when
@@ -224,7 +234,7 @@ PLAINROOT_NET_API plainroot_net_result_v1 plainroot_net_client_dispatch_v1(
     plainroot_net_client *client, size_t maximum_events,
     plainroot_net_event_fn_v1 callback, void *user_data, size_t *dispatched);
 
-/* Request inputs, including headers, body, and strings, are copied before
+/** Request inputs, including headers, body, and strings, are copied before
  * return. URLs must be absolute HTTP or HTTPS URLs without userinfo and are
  * limited to 8192 bytes. Header names and methods must be HTTP tokens; header
  * values reject control characters except horizontal tab. Host,
@@ -253,7 +263,7 @@ PLAINROOT_NET_API plainroot_net_result_v1 plainroot_net_client_submit_v1(
     plainroot_net_client *client,
     const plainroot_net_request_options_v1 *options, uint64_t *request_id);
 
-/* Cancellation is idempotent until a terminal outcome is committed by the
+/** Cancellation is idempotent until a terminal outcome is committed by the
  * worker; after that it returns TOO_LATE, even if COMPLETE has not yet been
  * dispatched. When cancel races completion, whichever operation commits first
  * determines the outcome. Unknown or already-dispatched IDs return NOT_FOUND.
@@ -261,13 +271,13 @@ PLAINROOT_NET_API plainroot_net_result_v1 plainroot_net_client_submit_v1(
 PLAINROOT_NET_API plainroot_net_result_v1 plainroot_net_client_cancel_v1(
     plainroot_net_client *client, uint64_t request_id);
 
-/* Resume a request paused by its DATA callback. Queue-pressure pauses resume
+/** Resume a request paused by its DATA callback. Queue-pressure pauses resume
  * automatically after dispatch frees sufficient queue capacity. Resume is
  * valid while the request's COMPLETE event is still pending. */
 PLAINROOT_NET_API plainroot_net_result_v1 plainroot_net_client_resume_v1(
     plainroot_net_client *client, uint64_t request_id);
 
-/* Shutdown commits CANCELLED for each accepted request not already terminal,
+/** Shutdown commits CANCELLED for each accepted request not already terminal,
  * preserves terminal outcomes already committed, joins the private worker,
  * and leaves one COMPLETE event per accepted request queued for dispatch.
  * Terminal queue capacity is reserved as requests are accepted. Shutdown may
